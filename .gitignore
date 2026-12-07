@@ -1,0 +1,10 @@
+# 密钥文件，不上传到 git
+.env
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 训练产物和生成结果（按需自行取舍）
+models/*.pkl
+output/
