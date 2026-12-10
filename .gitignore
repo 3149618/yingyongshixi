@@ -1,6 +1,9 @@
 # 密钥文件，不上传到 git
 .env
 
+# 原始语料（小说摘录，有版权风险，只留本地）
+data/source/
+
 # Python 缓存
 __pycache__/
 *.pyc
