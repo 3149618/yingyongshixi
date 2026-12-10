@@ -62,8 +62,10 @@ with st.sidebar:
     st.header("⚙️ 创作设置")
     topic = st.text_input("题材", "东方玄幻")
     style = st.text_input("文风", "热血、爽快")
-    characters = st.text_area("主要人物设定", "林尘：落魄少年，觉醒神秘古塔，逆天崛起", height=90)
-    inspiration = st.text_area("本章情节要求（启发式输入，可留空）", "", height=70)
+    characters = st.text_area("人物与背景设定",
+                              "背景：灵气复苏的现代世界，宗门林立\n林尘：落魄少年，觉醒神秘古塔，逆天崛起",
+                              height=110)
+    arc_synopsis = st.text_area("本故事线情节梗概（可留空，由大模型自行发挥）", "", height=80)
     temperature = st.slider("创意程度 temperature", 0.1, 1.5, config.DEFAULT_TEMPERATURE, 0.1)
     st.divider()
     st.caption("**小模型联动规则**")
@@ -88,29 +90,68 @@ with tab_create:
     left, right = st.columns(2, gap="large")
 
     with left:
-        st.subheader("1. 生成大纲")
-        if st.button("🪄 生成全书大纲", use_container_width=True):
-            with st.spinner("大模型正在构思大纲..."):
-                st.session_state.pipeline.create_outline(topic, style, characters, temperature)
+        st.subheader("1. 生成故事线大纲")
+        pipeline = st.session_state.pipeline
+        arc = pipeline.current_arc
+        # 按钮文案随进度变化：第一条 / 第 N 条故事线
+        if arc is None:
+            btn_label = "🪄 生成第 1 条故事线大纲"
+        else:
+            btn_label = f"🪄 生成第 {len(pipeline.arcs) + 1} 条故事线大纲"
+        if st.button(btn_label, use_container_width=True, disabled=pipeline.finished):
+            with st.spinner("大模型正在构思故事线..."):
+                pipeline.create_arc_outline(topic, style, characters, arc_synopsis, temperature)
             st.rerun()
-        if st.session_state.pipeline.outline:
+        if arc:
+            # 当前故事线进度：按章节号区间统计已写章数
+            written = len([c for c in pipeline.chapters
+                           if arc["start_no"] <= c["no"] < arc["start_no"] + arc["chapter_count"]])
+            progress = f"当前故事线：第{arc['start_no']}章起，规划 {arc['chapter_count']} 章，已写 {written} 章"
+            if written >= arc["chapter_count"]:
+                st.success(progress + "——已写满，可生成下一条故事线继续连载", icon="📌")
+            else:
+                st.caption(progress)
             with st.container(border=True):
-                st.markdown(st.session_state.pipeline.outline)
+                st.markdown(arc["text"])
         else:
             st.caption("尚无大纲：填写左侧设定后点击上方按钮生成。")
+        # 折叠查看此前已完结的故事线大纲
+        if len(pipeline.arcs) > 1:
+            with st.expander("查看此前故事线的大纲"):
+                for a in pipeline.arcs[:-1]:
+                    st.markdown(f"**第{a['no']}条故事线**（第{a['start_no']}章起，共 {a['chapter_count']} 章）")
+                    st.markdown(a["text"])
+                    st.divider()
 
     with right:
         st.subheader("2. 续写章节")
-        chapter_no = st.number_input("章节号", 1, 8, len(st.session_state.pipeline.chapters) + 1)
-        chapter_plan = st.text_input("本章剧情要点", "主角初入宗门，遭遇刁难")
+        # 连载模式：开启=无限续写（超出大纲自动扩纲）；关闭=下一次生成为最终章
+        serial = st.toggle("连载模式", value=True,
+                           help="开启后可无限续写；关闭后下一次生成将收束伏笔，写出全书结局")
+        is_final = not serial
+        if is_final:
+            st.info("下一次生成为**最终章**：模型会收束全部伏笔并写出结局，完成后作品锁定。", icon="🏁")
+        if st.session_state.pipeline.finished:
+            st.success(f"全书已完结，共 {len(st.session_state.pipeline.chapters)} 章。可在「作品与日志」导出。", icon="📚")
+
+        next_no = (max(c["no"] for c in st.session_state.pipeline.chapters) + 1
+                   if st.session_state.pipeline.chapters else 1)
+        chapter_no = st.number_input("章节号", 1, 999, next_no,
+                                     disabled=st.session_state.pipeline.finished)
+        chapter_plan = st.text_input("本章剧情要点 / 启发式输入（可留空，按大纲推进）", "",
+                                     disabled=st.session_state.pipeline.finished)
         if st.button("📝 生成本章（含小模型评审）", use_container_width=True,
-                     disabled=not st.session_state.pipeline.outline):
+                     disabled=not pipeline.arcs or pipeline.finished):
             with st.status("大模型生成中，随后小模型评审...", expanded=False) as status:
                 text, result, rewritten = st.session_state.pipeline.write_chapter(
-                    int(chapter_no), chapter_plan, inspiration, temperature)
-                status.update(label=f"第{chapter_no}章完成，评分 {result['score']}"
-                                    + ("（已自动重写）" if rewritten else ""),
-                              state="complete", expanded=False)
+                    int(chapter_no), chapter_plan, temperature, final=is_final,
+                    characters=characters)
+                label = f"第{chapter_no}章完成，评分 {result['score']}"
+                if rewritten:
+                    label += "（已自动重写）"
+                if is_final:
+                    label += " · 全书完结"
+                status.update(label=label, state="complete", expanded=False)
             st.rerun()
         if st.session_state.pipeline.chapters:
             latest = max(st.session_state.pipeline.chapters, key=lambda c: c["no"])
@@ -119,7 +160,7 @@ with tab_create:
                       delta="已重写" if latest["rewritten"] else None)
             m2.metric("重复率", f"{latest['eval']['repetition']:.2f}")
             m3.metric("字数", latest["eval"]["length"])
-            m4.metric("评审轮次", 2 if latest["rewritten"] else 1)
+            m4.metric("已完成章节", f"{len(st.session_state.pipeline.chapters)} 章")
             with st.container(border=True):
                 st.markdown(latest["text"])
 
