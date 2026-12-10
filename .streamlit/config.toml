@@ -1,0 +1,7 @@
+# Streamlit 主题配置：浅色底 + 白色卡片 + 墨绿主色（shadcn 风格）
+[theme]
+base = "light"
+primaryColor = "#02743B"
+backgroundColor = "#F7F7F8"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#171717"

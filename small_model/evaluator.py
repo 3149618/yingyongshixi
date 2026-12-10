@@ -46,10 +46,10 @@ def evaluate(text):
     """
     _load_model()
 
-    # 1. 情感分类：小模型给出 [负面概率, 正面概率]
+    # 1. 质量分类：小模型（在"精彩/注水"标注上训练）给出高质量概率
     vec = _vectorizer.transform([" ".join(jieba.lcut(text))])
     prob = _clf.predict_proba(vec)[0]
-    positive_prob = float(prob[1])
+    positive_prob = float(prob[1])   # 正类概率，此处语义是"判为高质量的概率"
 
     # 2. 统计指标
     repetition = _repetition_ratio(text)
@@ -61,7 +61,7 @@ def evaluate(text):
     # 4. 根据弱项生成具体修改意见（反馈给大模型）
     feedback_items = []
     if positive_prob < 0.6:
-        feedback_items.append("整体基调偏消极，请增加积极向上的情节与情绪描写")
+        feedback_items.append("质量评分偏低，请增强情节推进、细节描写与画面感")
     if repetition > 0.5:
         feedback_items.append("文字重复率偏高，请删减冗余表述，推动情节前进")
     if length < 500:
